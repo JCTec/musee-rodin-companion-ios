@@ -48,7 +48,7 @@ jobs:
     runs-on: macos-26
     env:
       DERIVED_DATA_PATH: build/DerivedData
-      DESTINATION: platform=iOS Simulator,name=iPhone 17 Pro,OS=latest
+      PREFERRED_SIMULATOR: iPhone 17 Pro
       RESULT_BUNDLE_PATH: artifacts/unit-tests/MuseeRodinCompanionTests.xcresult
     steps:
       - name: Check out repository
@@ -56,6 +56,28 @@ jobs:
 
       - name: Show Xcode version
         run: xcodebuild -version
+
+      - name: Resolve simulator destination
+        run: |
+          # Pick the preferred iPhone on the newest installed iOS runtime, else any available iPhone.
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, os, sys
+          devices = json.load(sys.stdin)["devices"]
+          runtimes = sorted(
+              (r for r in devices if ".SimRuntime.iOS-" in r),
+              key=lambda r: [int(p) for p in r.rsplit("iOS-", 1)[1].split("-")],
+              reverse=True,
+          )
+          preferred = os.environ["PREFERRED_SIMULATOR"]
+          for match in (lambda d: d["name"] == preferred, lambda d: d["name"].startswith("iPhone")):
+              for r in runtimes:
+                  for d in devices[r]:
+                      if match(d):
+                          print(d["udid"]); sys.exit(0)
+          sys.exit("No available iPhone simulator found")
+          ')
+          xcrun simctl list devices available | grep "$udid"
+          echo "DESTINATION=platform=iOS Simulator,id=$udid" >> "$GITHUB_ENV"
 
       - name: Run unit tests
         run: |
